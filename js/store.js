@@ -1,6 +1,6 @@
 // Estado do app, salvo no navegador (localStorage) + backup no GitHub.
 import { DEFAULT_SETTINGS, F } from './data.js';
-import { todayISO, addDays, weekStart, generate, relLots, planCounts, simulate, projectNext, diff, lifeAt } from './engine.js';
+import { todayISO, addDays, weekStart, generate, PLAN_V, relLots, planCounts, simulate, projectNext, diff, lifeAt } from './engine.js';
 
 const KEY = 'myfood:v1';
 const GH_KEY = 'myfood:github'; // token fica só neste aparelho, nunca vai no backup
@@ -51,6 +51,8 @@ export const todayIdx = ws => diff(ws, todayISO());
 export function ensurePlan(ws, force = false) {
   const st = state.settings;
   const cw = curWeek();
+  // cardápio de versão antiga do app: refaz mantendo o que já foi comido
+  if (state.plans[ws] && state.plans[ws].v !== PLAN_V) force = true;
   if (!force && state.plans[ws]) return state.plans[ws];
   // guarda histórico das semanas anteriores
   for (const [w, p] of Object.entries(state.plans)) {

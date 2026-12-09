@@ -195,11 +195,12 @@ function recentCounts(hist, ws) {
 }
 
 // ---------- geração do cardápio
+export const PLAN_V = 2;
 export function generate({ ws, st, lots, hist = [], seed, t0 = 0 }) {
   const S = structure(st);
   const rnd = rngFrom(seed);
   const P = st.people;
-  const plan = { ws, seed, segs: S.segs, batches: S.batches, fr: [], fo: [], bt: [], gr: null, sn: Array(7).fill(null), dn: Array(7).fill('m'), done: {} };
+  const plan = { v: PLAN_V, ws, seed, segs: S.segs, batches: S.batches, fr: [], fo: [], bt: [], gr: null, sn: Array(7).fill(null), dn: Array(7).fill('m'), done: {} };
   let li = 0;
   for (let d = 0; d < 7; d++) if (S.lightDays.has(d)) plan.dn[d] = st.light[li++ % st.light.length];
 
@@ -226,6 +227,23 @@ export function generate({ ws, st, lots, hist = [], seed, t0 = 0 }) {
     s -= (used[f] || 0) * 30;
     return s;
   };
+  // Poucos itens diferentes por semana (cada item novo = uma embalagem inteira).
+  // A variedade vem do rodízio entre as semanas.
+  // semana começando no meio (primeiro uso): menos itens ainda
+  const part = (7 - Math.max(0, t0)) / 7;
+  const CAP = Object.fromEntries(Object.entries({ legume: 3, folha: 2, fruta: 2, prot: 2, carbo: 2 }).map(([k, v]) => [k, Math.max(1, Math.round(v * part))]));
+  const inStock0 = new Set(lots.filter(l => l.q > 0).map(l => l.f));
+  const bought = {};
+  const reg = (f, active) => { use(f); if (active && !inStock0.has(f)) (bought[F[f].cat] ||= new Set()).add(f); };
+  let lastScore = 0;
+  const pickC = (cands, need, fd, lastDay, avoid, active) => {
+    const cat = F[cands[0]].cat, set = bought[cat] || new Set();
+    if (active && CAP[cat] && set.size >= CAP[cat]) {
+      const r = cands.filter(f => set.has(f) || inStock0.has(f));
+      if (r.length) { const best = pick(r, need, fd, lastDay, avoid); if (lastScore > -1e8) return best; }
+    }
+    return pick(cands, need, fd, lastDay, avoid);
+  };
   const pick = (cands, need, fd, lastDay, avoid = []) => {
     let best = null, bs = -Infinity;
     for (const f of cands) {
@@ -233,6 +251,7 @@ export function generate({ ws, st, lots, hist = [], seed, t0 = 0 }) {
       if (avoid.includes(f)) s -= 45;
       if (s > bs) { bs = s; best = f; }
     }
+    lastScore = bs;
     return best;
   };
 
@@ -244,19 +263,20 @@ export function generate({ ws, st, lots, hist = [], seed, t0 = 0 }) {
     S.segs.forEach((sg, i) => {
       if (sg.s !== d) return;
       const days = sg.e - sg.s + 1;
-      const prevFr = plan.fr[i - 1], prevFo = plan.fo[i - 1];
-      plan.fr[i] = pick(FRUITS, 150 * P * days * 1.4, sg.s, sg.e, [prevFr]); use(plan.fr[i]);
-      plan.fo[i] = pick(LEAVES, 40 * P * days * 1.6, sg.s, sg.e, [prevFo]); use(plan.fo[i]);
+      const prevFr = plan.fr[i - 1], prevFo = plan.fo[i - 1], act = sg.e >= t0;
+      plan.fr[i] = pickC(FRUITS, 150 * P * days * 1.4, sg.s, sg.e, [prevFr], act); reg(plan.fr[i], act);
+      plan.fo[i] = pickC(LEAVES, 40 * P * days * 1.6, sg.s, sg.e, [prevFo], act); reg(plan.fo[i], act);
     });
     S.batches.forEach((bt, i) => {
       if (bt.s !== d) return;
       let portions = 0;
       for (let x = bt.s; x <= bt.e; x++) portions += 1 + (plan.dn[x] === 'm' ? 1 : 0);
       const prev = plan.bt[i - 1] || {};
-      const p = pick(PROTS, 100 * P * portions, d, d, [prev.p]); use(p);
-      const c = pick(CARBS, 100 * P * portions, d, d, [prev.c]); use(c);
-      const l1 = pick(VEGS, 50 * P * portions, d, bt.e, [prev.l1, prev.l2]); use(l1);
-      const l2 = pick(VEGS.filter(v => v !== l1), 50 * P * portions, d, bt.e, [prev.l1, prev.l2]); use(l2);
+      const act = bt.e >= t0;
+      const p = pickC(PROTS, 100 * P * portions, d, d, [prev.p], act); reg(p, act);
+      const c = pickC(CARBS, 100 * P * portions, d, d, [prev.c], act); reg(c, act);
+      const l1 = pickC(VEGS, 50 * P * portions, d, bt.e, [prev.l1, prev.l2], act); reg(l1, act);
+      const l2 = pickC(VEGS.filter(v => v !== l1), 50 * P * portions, d, bt.e, [prev.l1, prev.l2], act); reg(l2, act);
       plan.bt[i] = { p, c, l1, l2 };
     });
     // lanche: soma o que já tem em casa, evita repetir no dia seguinte
