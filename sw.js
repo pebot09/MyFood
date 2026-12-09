@@ -1,5 +1,5 @@
 // Funciona offline: guarda os arquivos do app no aparelho.
-const V = 'myfood-v3';
+const V = 'myfood-v4';
 const FILES = [
   './', './index.html', './css/style.css', './manifest.webmanifest',
   './js/app.js', './js/data.js', './js/engine.js', './js/icons.js', './js/store.js',

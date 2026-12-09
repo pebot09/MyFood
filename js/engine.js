@@ -1,5 +1,5 @@
 // Motor do app: estrutura da semana, geração do cardápio, simulação de estoque e lista de compras.
-import { F, FRUITS, LEAVES, VEGS, PROTS, CARBS, GRAINS, BASICS, SNACKS, LIGHT } from './data.js';
+import { F, FRUITS, LEAVES, LEAF_BASE, LEAF_FLAVOR, DRESSING, VEGS, PROTS, CARBS, GRAINS, BASICS, SNACKS, LIGHT } from './data.js';
 
 // ---------- datas (sempre em horário local, formato AAAA-MM-DD)
 const pad = n => String(n).padStart(2, '0');
@@ -70,22 +70,29 @@ const durable = (a, b) => (lifeDefault(F[a]) >= lifeDefault(F[b]) ? a : b);
 export function dayMeals(plan, d, people = 1) {
   const P = people;
   const si = segIdx(plan, d), bi = batchIdx(plan, d);
-  const fr = plan.fr[si], fo = plan.fo[si], b = plan.bt[bi], bs = plan.batches[bi].s;
-  const it = (f, q, fd = d, slot = null) => ({ f, q: q * P, fd, slot });
+  const fr = plan.fr[si], b = plan.bt[bi], bs = plan.batches[bi].s;
+  const it = (f, q, fd = d, slot = null, grp = null) => ({ f, q: q * P, fd, slot, grp });
+  const [la, lb] = plan.fo[si];
+  const salad = () => [
+    it(la, lb ? 20 : 40, d, { k: 'fo', i: si, j: 0 }, 'salada'),
+    ...(lb ? [it(lb, 20, d, { k: 'fo', i: si, j: 1 }, 'salada')] : []),
+    it('limao', 0.25, d, null, 'salada'),
+    it('azeite', 5, d, null, 'salada'),
+  ];
   const out = [];
 
   out.push({ key: 'cafe', items: [it(fr, F[fr].por, d, { k: 'fr', i: si }), it('pao', 1), it('ovo', 2), it('cafe', 10)],
     how: 'Fruta + pão francês + 2 ovos mexidos + café sem açúcar.' });
 
   const lunch = () => [
-    it(fo, 40, d, { k: 'fo', i: si }),
+    ...salad(),
     it(b.l1, 50, bs, { k: 'bt', i: bi, f: 'l1' }),
     it(b.l2, 50, bs, { k: 'bt', i: bi, f: 'l2' }),
     it(b.p, 100, bs, { k: 'bt', i: bi, f: 'p' }),
     it(b.c, F[b.c].por, bs, { k: 'bt', i: bi, f: 'c' }),
     it(plan.gr, F[plan.gr].por, 0, { k: 'gr' }),
   ];
-  out.push({ key: 'almoco', items: lunch(), marmita: bi, how: 'Salada à vontade + marmita: legumes, proteína, carboidrato e feijão.' });
+  out.push({ key: 'almoco', items: lunch(), marmita: bi, how: `Salada de 2 folhas à vontade + marmita: legumes, proteína, carboidrato e feijão. ${DRESSING}` });
 
   const sn = SNACKS[plan.sn[d]] || SNACKS.iogurte;
   const sItems = sn.items.map(([f, q]) => it(f, q));
@@ -94,13 +101,13 @@ export function dayMeals(plan, d, people = 1) {
 
   const dn = plan.dn[d];
   if (dn === 'm' || !LIGHT[dn]) {
-    out.push({ key: 'jantar', items: lunch(), marmita: bi, how: 'Igual ao almoço: mais uma marmita.', slot: { k: 'dn', d } });
+    out.push({ key: 'jantar', items: lunch(), marmita: bi, how: `Igual ao almoço: salada + mais uma marmita. ${DRESSING}`, slot: { k: 'dn', d } });
   } else {
     const lv = durable(b.l1, b.l2);
     const items = dn === 'shak'
-      ? [it('ovo', 2), it('tomate', 100), it(lv, 50), it(fo, 40, d, { k: 'fo', i: si }), it('linhaca', 10), it('sabobora', 10)]
-      : [it(fo, 40, d, { k: 'fo', i: si }), it(b.l1, 50), it(b.l2, 50), it('ovo', 2), it('linhaca', 10), it('sabobora', 10)];
-    out.push({ key: 'jantar', name: LIGHT[dn].n, ic: LIGHT[dn].ic, items, how: LIGHT[dn].how, slot: { k: 'dn', d } });
+      ? [it('ovo', 2), it('tomate', 100), it(lv, 50), ...salad(), it('linhaca', 10), it('sabobora', 10)]
+      : [...salad(), it(b.l1, 50), it(b.l2, 50), it('ovo', 2), it('linhaca', 10), it('sabobora', 10)];
+    out.push({ key: 'jantar', name: LIGHT[dn].n, ic: LIGHT[dn].ic, items, how: `${LIGHT[dn].how} ${DRESSING}`, slot: { k: 'dn', d } });
   }
 
   out.push({ key: 'ceia', items: [it('iogn', 1), it('granola', 15)], how: '1 iogurte natural desnatado com 1 colher de granola.' });
@@ -178,7 +185,7 @@ export function relLots(stock, ws) {
 export function planCounts(plan) {
   const c = {};
   const add = f => { if (f) c[f] = (c[f] || 0) + 1; };
-  plan.fr.forEach(add); plan.fo.forEach(add); add(plan.gr);
+  plan.fr.forEach(add); plan.fo.flat().forEach(add); add(plan.gr);
   plan.bt.forEach(b => [b.p, b.c, b.l1, b.l2].forEach(add));
   plan.sn.forEach(add);
   return c;
@@ -195,7 +202,7 @@ function recentCounts(hist, ws) {
 }
 
 // ---------- geração do cardápio
-export const PLAN_V = 2;
+export const PLAN_V = 3;
 export function generate({ ws, st, lots, hist = [], seed, t0 = 0 }) {
   const S = structure(st);
   const rnd = rngFrom(seed);
@@ -231,7 +238,7 @@ export function generate({ ws, st, lots, hist = [], seed, t0 = 0 }) {
   // A variedade vem do rodízio entre as semanas.
   // semana começando no meio (primeiro uso): menos itens ainda
   const part = (7 - Math.max(0, t0)) / 7;
-  const CAP = Object.fromEntries(Object.entries({ legume: 3, folha: 2, fruta: 2, prot: 2, carbo: 2 }).map(([k, v]) => [k, Math.max(1, Math.round(v * part))]));
+  const CAP = Object.fromEntries(Object.entries({ legume: 3, folha: 3, fruta: 2, prot: 2, carbo: 2 }).map(([k, v]) => [k, Math.max(1, Math.round(v * part))]));
   const inStock0 = new Set(lots.filter(l => l.q > 0).map(l => l.f));
   const bought = {};
   const reg = (f, active) => { use(f); if (active && !inStock0.has(f)) (bought[F[f].cat] ||= new Set()).add(f); };
@@ -263,9 +270,16 @@ export function generate({ ws, st, lots, hist = [], seed, t0 = 0 }) {
     S.segs.forEach((sg, i) => {
       if (sg.s !== d) return;
       const days = sg.e - sg.s + 1;
-      const prevFr = plan.fr[i - 1], prevFo = plan.fo[i - 1], act = sg.e >= t0;
+      const prevFr = plan.fr[i - 1], prevFo = plan.fo[i - 1] || [], act = sg.e >= t0;
       plan.fr[i] = pickC(FRUITS, 150 * P * days * 1.4, sg.s, sg.e, [prevFr], act); reg(plan.fr[i], act);
-      plan.fo[i] = pickC(LEAVES, 40 * P * days * 1.6, sg.s, sg.e, [prevFo], act); reg(plan.fo[i], act);
+      const need = 20 * P * days * 1.6;
+      let la = pickC(LEAF_BASE, need, sg.s, sg.e, [prevFo[0]], act);
+      if (lastScore < -1e8) la = pickC(LEAVES, need, sg.s, sg.e, [prevFo[0]], act);
+      reg(la, act);
+      let lb = pickC(LEAF_FLAVOR.filter(x => x !== la), need, sg.s, sg.e, [prevFo[1]], act);
+      if (lastScore < -1e8) lb = pickC(LEAVES.filter(x => x !== la), need, sg.s, sg.e, [prevFo[1]], act);
+      if (lastScore < -1e8) lb = null; else reg(lb, act);
+      plan.fo[i] = [la, lb];
     });
     S.batches.forEach((bt, i) => {
       if (bt.s !== d) return;

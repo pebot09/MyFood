@@ -95,9 +95,15 @@ main { padding: 16px 14px calc(var(--sb) + 110px); max-width: 640px; margin: 0 a
 .meal-t b { display: block; font-family: 'Righteous'; font-weight: 400; font-size: 19px; }
 .meal-t span { font-size: 13.5px; font-weight: 700; opacity: .75; }
 .meal-t span.swapline { color: var(--teal-d); opacity: 1; text-decoration: underline dotted; text-underline-offset: 3px; }
-.foods { display: flex; gap: 8px; overflow-x: auto; padding: 10px 2px 4px; scrollbar-width: none; }
+.foods { display: flex; flex-wrap: wrap; gap: 10px 6px; padding: 10px 2px 4px; }
+.foods > .grp { flex-basis: 100%; }
+.grp-in { justify-content: space-around; }
 .foods::-webkit-scrollbar, .row-scroll::-webkit-scrollbar, .days::-webkit-scrollbar { display: none; }
-.food { flex: none; width: 74px; display: flex; flex-direction: column; align-items: center; gap: 3px; position: relative; }
+.grp { flex: none; display: flex; flex-direction: column; border: 2.5px dashed var(--green); border-radius: 18px; padding: 0 4px 4px; background: rgba(109, 170, 69, .08); }
+.grp-t { font-size: 10.5px; font-weight: 900; color: #3F7D3A; text-transform: uppercase; letter-spacing: .4px; padding: 3px 6px 0; }
+.grp-in { display: flex; gap: 4px; }
+.grp .food { width: 66px; }
+.food { flex: none; width: 72px; display: flex; flex-direction: column; align-items: center; gap: 3px; position: relative; }
 .food .ic { width: 54px; height: 54px; transition: transform .15s; }
 .food.swappable .ic { background: var(--cream); border-radius: 16px; padding: 3px; box-shadow: inset 0 0 0 2px rgba(43, 33, 24, .15); }
 .food:active .ic { transform: scale(.9) rotate(-6deg); }

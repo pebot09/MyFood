@@ -102,7 +102,8 @@ export const FOODS = [
   { id: 'curcuma',  n: 'Cúrcuma',   cat: 'basico', m: 'pack', u: 'g', pack: 30, pl: 'potinho', por: 0, life: L(0, 0, 365), loc: 'desp', store: 'mer', basic: true },
   { id: 'canela',   n: 'Canela',    cat: 'basico', m: 'pack', u: 'g', pack: 30, pl: 'potinho', por: 0, life: L(0, 0, 365), loc: 'desp', store: 'mer', basic: true },
   { id: 'cravo',    n: 'Cravo',     cat: 'basico', m: 'pack', u: 'g', pack: 10, pl: 'potinho', por: 0, life: L(0, 0, 365), loc: 'desp', store: 'mer', basic: true },
-  { id: 'azeite',   n: 'Azeite',    cat: 'basico', m: 'pack', u: 'ml', pack: 500, pl: 'garrafa 500 ml', por: 0, life: L(0, 0, 180), loc: 'desp', store: 'mer', basic: true },
+  { id: 'azeite',   n: 'Azeite',    cat: 'basico', m: 'pack', u: 'ml', pack: 500, pl: 'garrafa 500 ml', por: 5, life: L(0, 0, 180), loc: 'desp', store: 'mer' },
+  { id: 'limao',    n: 'Limão',     cat: 'basico', m: 'count', u: 'un', pack: 1, pl: 'unidade', por: 0.25, life: L(14), loc: 'gel', store: 'hf' },
   { id: 'sal',      n: 'Sal',       cat: 'basico', m: 'pack', u: 'g', pack: 1000, pl: 'pacote 1 kg', por: 0, life: L(0, 0, 999), loc: 'desp', store: 'mer', basic: true },
 ];
 
@@ -111,6 +112,10 @@ export const byCat = cat => FOODS.filter(f => f.cat === cat);
 
 export const FRUITS = ['mamao', 'melao', 'morango', 'maca', 'melancia'];
 export const LEAVES = byCat('folha').map(f => f.id);
+// salada = 1 folha de base (suave, crocante) + 1 folha de sabor
+export const LEAF_BASE = ['alface', 'repolho', 'chicoria'];
+export const LEAF_FLAVOR = LEAVES.filter(f => !LEAF_BASE.includes(f));
+export const DRESSING = 'Molho: 1 colher de chá de azeite + suco de ¼ de limão + 1 pitada de sal. Se quiser, orégano ou cúrcuma.';
 export const VEGS = byCat('legume').map(f => f.id);
 export const PROTS = byCat('prot').map(f => f.id);
 export const CARBS = byCat('carbo').map(f => f.id);

@@ -35,7 +35,7 @@ function buyText(f, n) {
 function mealText(f, q) {
   const food = F[f];
   const S = { farelo: '1 colher', tapioca: '1 colher', ricota: '1 colher', granola: '1 colher', linhaca: '1 colher', sabobora: '1 colher',
-    whey: '2 scoops', iogp: '1 pote', iogn: '1 pote', banana: '1', pao: '1', cafe: '1 xícara' };
+    whey: '2 scoops', iogp: '1 pote', iogn: '1 pote', banana: '1', pao: '1', cafe: '1 xícara', limao: '¼', azeite: '1 col. chá' };
   if (S[f]) return S[f];
   if (f === 'ovo') return `${q}`;
   if (food.cat === 'fruta') return '1 prato';
@@ -94,6 +94,21 @@ function foodBtn(it, people, { swap = false, dim = false } = {}) {
     ${icon(it.f)}<span class="chip">${esc(mealText(it.f, it.q / people))}</span><small>${esc(F[it.f].n)}</small></button>`;
 }
 
+// agrupa a salada (2 folhas + molho) num bloco só
+function foodsRow(items, P, swap) {
+  let html = '', grp = null;
+  for (const it of items) {
+    if (it.grp !== grp) {
+      if (grp) html += '</div></div>';
+      if (it.grp) html += `<div class="grp"><span class="grp-t">${it.grp === 'salada' ? 'Salada + molho' : ''}</span><div class="grp-in">`;
+      grp = it.grp;
+    }
+    html += foodBtn(it, P, { swap });
+  }
+  if (grp) html += '</div></div>';
+  return html;
+}
+
 function mealCard(m, d, ws, { swap = false, canDone = false } = {}) {
   const meta = MEALS.find(x => x.key === m.key);
   const plan = state.plans[ws];
@@ -108,7 +123,7 @@ function mealCard(m, d, ws, { swap = false, canDone = false } = {}) {
       <div class="meal-t" ${titleBtn}><b>${meta.n}</b>${sub ? `<span class="${titleBtn ? 'swapline' : ''}">${esc(sub)}${titleBtn ? ' ⟳' : ''}</span>` : ''}</div>
       ${canDone ? `<button class="done-btn" data-act="done" data-ws="${ws}" data-d="${d}" data-m="${m.key}" aria-label="comi">${done ? icon('check') : '<i></i>'}<small>${done ? 'feito' : 'comi'}</small></button>` : ''}
     </header>
-    <div class="foods">${m.items.map(it => foodBtn(it, P, { swap })).join('')}</div>
+    <div class="foods">${foodsRow(m.items, P, swap)}</div>
     <details><summary>como fazer</summary><p>${esc(m.how)}</p></details>
     ${done ? '<div class="stamp">OK!</div>' : ''}
   </article>`;
@@ -407,7 +422,8 @@ function go(tab) {
 
 // ---------- ações
 function slotValue(plan, s) {
-  if (s.k === 'fr' || s.k === 'fo') return plan[s.k][s.i];
+  if (s.k === 'fo') return plan.fo[s.i][s.j];
+  if (s.k === 'fr') return plan.fr[s.i];
   if (s.k === 'gr') return plan.gr;
   if (s.k === 'bt') return plan.bt[s.i][s.f];
   if (s.k === 'sn') return plan.sn[s.d];
@@ -430,11 +446,17 @@ function swapSheet(s) {
     }).join('');
   }
   const where = s.k === 'bt' ? 'em toda essa marmita' : s.k === 'fr' || s.k === 'fo' ? 'nesses dias' : s.k === 'gr' ? 'na semana toda' : 'nesse dia';
-  openSheet(`<h2>Trocar</h2><p class="tip">Vale ${where}.</p><div class="grid pick">${html}</div>`, { swap: s });
+  const tipFo = s.k === 'fo' ? ' A salada leva 2 folhas: uma suave (alface, repolho, chicória) e uma de sabor.' : '';
+  openSheet(`<h2>Trocar</h2><p class="tip">Vale ${where}.${tipFo}</p><div class="grid pick">${html}</div>`, { swap: s });
 }
 function applySwap(s, v) {
   const plan = state.plans[selWs()];
-  if (s.k === 'fr' || s.k === 'fo') plan[s.k][s.i] = v;
+  if (s.k === 'fr') plan.fr[s.i] = v;
+  else if (s.k === 'fo') {
+    const pair = plan.fo[s.i], o = 1 - s.j;
+    if (pair[o] === v) pair[o] = pair[s.j];
+    pair[s.j] = v;
+  }
   else if (s.k === 'gr') plan.gr = v;
   else if (s.k === 'bt') {
     const b = plan.bt[s.i];
