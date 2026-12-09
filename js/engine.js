@@ -1,0 +1,309 @@
+// Motor do app: estrutura da semana, geração do cardápio, simulação de estoque e lista de compras.
+import { F, FRUITS, LEAVES, VEGS, PROTS, CARBS, GRAINS, BASICS, SNACKS, LIGHT } from './data.js';
+
+// ---------- datas (sempre em horário local, formato AAAA-MM-DD)
+const pad = n => String(n).padStart(2, '0');
+export const iso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+export const parse = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+export const addDays = (s, n) => { const d = parse(s); d.setDate(d.getDate() + n); return iso(d); };
+export const diff = (a, b) => Math.round((parse(b) - parse(a)) / 864e5);
+export const todayISO = () => iso(new Date());
+export const weekStart = (s, shopDay) => addDays(s, -((parse(s).getDay() - shopDay + 7) % 7));
+
+// ---------- aleatório reproduzível
+export function rngFrom(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6D2B79F5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// ---------- validade
+const NO_FREEZE = ['fruta', 'folha'];
+export const lifeAt = (food, loc) => food.life[loc] || Math.max(food.life.gel, food.life.desp, food.life.frz);
+const lifeDefault = food => lifeAt(food, food.loc);
+const canFreeze = food => !NO_FREEZE.includes(food.cat) && food.life.frz > 0;
+export function bestLoc(food, days) {
+  if (lifeAt(food, food.loc) >= days) return food.loc;
+  if (canFreeze(food) && food.life.frz >= days) return 'frz';
+  return food.loc;
+}
+
+// ---------- estrutura da semana (dia 0 = dia da compra grande)
+export function structure(st) {
+  const hf = st.hfDay < 0 ? -1 : (st.hfDay - st.shopDay + 7) % 7;
+  const useHf = hf > 0 && hf < 6;
+  const windows = useHf ? [{ s: 0, e: hf, t: 0 }, { s: hf + 1, e: 6, t: hf }] : [{ s: 0, e: 6, t: 0 }];
+  const segs = [];
+  for (const w of windows) {
+    const n = w.e - w.s + 1, h = Math.ceil(n / 2);
+    segs.push({ s: w.s, e: w.s + h - 1, t: w.t });
+    if (n > 1) segs.push({ s: w.s + h, e: w.e, t: w.t });
+  }
+  const L = Math.max(1, Math.min(4, st.batchDays | 0));
+  const batches = [];
+  for (let s = 0; s < 7; s += L) batches.push({ s, e: Math.min(6, s + L - 1) });
+  // jantares leves: preferir o 2º dia de cada marmita, depois dias sem cozinhar
+  const cand = batches.filter(b => b.e > b.s).map(b => b.e);
+  for (let d = 0; d < 7; d++) if (!cand.includes(d) && !batches.some(b => b.s === d)) cand.push(d);
+  for (let d = 0; d < 7; d++) if (!cand.includes(d)) cand.push(d);
+  const nLight = st.light.length ? Math.max(0, Math.min(7, st.lightDinners | 0)) : 0;
+  const lightDays = new Set(cand.slice(0, nLight));
+  return { hf: useHf ? hf : -1, segs, batches, lightDays };
+}
+
+export function tripsFor(S, t0) {
+  const trips = [{ t: Math.max(0, t0), now: t0 > 0 }];
+  if (S.hf > 0 && S.hf > t0) trips.push({ t: S.hf, hf: true });
+  return trips;
+}
+
+// ---------- refeições de um dia
+const segIdx = (plan, d) => plan.segs.findIndex(s => d >= s.s && d <= s.e);
+const batchIdx = (plan, d) => plan.batches.findIndex(b => d >= b.s && d <= b.e);
+const durable = (a, b) => (lifeDefault(F[a]) >= lifeDefault(F[b]) ? a : b);
+
+export function dayMeals(plan, d, people = 1) {
+  const P = people;
+  const si = segIdx(plan, d), bi = batchIdx(plan, d);
+  const fr = plan.fr[si], fo = plan.fo[si], b = plan.bt[bi], bs = plan.batches[bi].s;
+  const it = (f, q, fd = d, slot = null) => ({ f, q: q * P, fd, slot });
+  const out = [];
+
+  out.push({ key: 'cafe', items: [it(fr, F[fr].por, d, { k: 'fr', i: si }), it('pao', 1), it('ovo', 2), it('cafe', 10)],
+    how: 'Fruta + pão francês + 2 ovos mexidos + café sem açúcar.' });
+
+  const lunch = () => [
+    it(fo, 40, d, { k: 'fo', i: si }),
+    it(b.l1, 50, bs, { k: 'bt', i: bi, f: 'l1' }),
+    it(b.l2, 50, bs, { k: 'bt', i: bi, f: 'l2' }),
+    it(b.p, 100, bs, { k: 'bt', i: bi, f: 'p' }),
+    it(b.c, F[b.c].por, bs, { k: 'bt', i: bi, f: 'c' }),
+    it(plan.gr, F[plan.gr].por, 0, { k: 'gr' }),
+  ];
+  out.push({ key: 'almoco', items: lunch(), marmita: bi, how: 'Salada à vontade + marmita: legumes, proteína, carboidrato e feijão.' });
+
+  const sn = SNACKS[plan.sn[d]] || SNACKS.iogurte;
+  const sItems = sn.items.map(([f, q]) => it(f, q));
+  if (sn.fruta) sItems.push(it(fr, F[fr].por, d, { k: 'fr', i: si }));
+  out.push({ key: 'lanche', name: sn.n, ic: sn.ic, items: sItems, how: sn.how, slot: { k: 'sn', d } });
+
+  const dn = plan.dn[d];
+  if (dn === 'm' || !LIGHT[dn]) {
+    out.push({ key: 'jantar', items: lunch(), marmita: bi, how: 'Igual ao almoço: mais uma marmita.', slot: { k: 'dn', d } });
+  } else {
+    const lv = durable(b.l1, b.l2);
+    const items = dn === 'shak'
+      ? [it('ovo', 2), it('tomate', 100), it(lv, 50), it(fo, 40, d, { k: 'fo', i: si }), it('linhaca', 10), it('sabobora', 10)]
+      : [it(fo, 40, d, { k: 'fo', i: si }), it(b.l1, 50), it(b.l2, 50), it('ovo', 2), it('linhaca', 10), it('sabobora', 10)];
+    out.push({ key: 'jantar', name: LIGHT[dn].n, ic: LIGHT[dn].ic, items, how: LIGHT[dn].how, slot: { k: 'dn', d } });
+  }
+
+  out.push({ key: 'ceia', items: [it('iogn', 1), it('granola', 15)], how: '1 iogurte natural desnatado com 1 colher de granola.' });
+  return out;
+}
+
+// O que cozinhar num dia (marmita e feijão da semana)
+export function cookPlan(plan, d, people = 1) {
+  const res = [];
+  const bi = plan.batches.findIndex(b => b.s === d);
+  if (bi >= 0) {
+    const bt = plan.batches[bi], b = plan.bt[bi];
+    let portions = 0;
+    for (let x = bt.s; x <= bt.e; x++) portions += 1 + (plan.dn[x] === 'm' ? 1 : 0);
+    portions *= people;
+    res.push({ kind: 'marmita', portions, days: bt.e - bt.s + 1, items: [
+      { f: b.p, q: 100 * portions }, { f: b.c, q: F[b.c].por * portions },
+      { f: b.l1, q: 50 * portions }, { f: b.l2, q: 50 * portions }] });
+  }
+  if (d === 0) {
+    let n = 0;
+    for (let x = 0; x < 7; x++) n += 1 + (plan.dn[x] === 'm' ? 1 : 0);
+    res.push({ kind: 'grao', portions: n * people, items: [{ f: plan.gr, q: F[plan.gr].por * n * people }] });
+  }
+  return res;
+}
+
+// ---------- simulador de estoque
+// lote: { f, q, exp (dia relativo), av (disponível a partir do dia), loc, id?, bought? }
+export class Sim {
+  constructor(lots, trips, t0) {
+    this.lots = lots.map(l => ({ ...l }));
+    this.trips = trips; this.t0 = Math.max(0, t0);
+    this.buy = {};
+  }
+  _lots(f, fd) { return this.lots.filter(l => l.f === f && l.q > 1e-6 && l.av <= fd && l.exp >= fd).sort((a, b) => a.exp - b.exp); }
+  avail(f, fd) { return this._lots(f, Math.max(fd, this.t0)).reduce((s, l) => s + l.q, 0); }
+  minExp(f, fd) { const l = this._lots(f, Math.max(fd, this.t0)); return l.length ? l[0].exp : Infinity; }
+  tripFor(f, fd) {
+    const food = F[f];
+    fd = Math.max(fd, this.t0);
+    const valid = this.trips.filter(tr => tr.t <= fd && (tr.t < fd || tr === this.trips[0]) && (!tr.hf || food.store === 'hf'));
+    if (!valid.length) return this.trips[0].t;
+    // hortifruti que estraga rápido: compra o mais perto possível do uso
+    if (food.store === 'hf' && lifeDefault(food) <= 7 && !canFreeze(food)) return valid[valid.length - 1].t;
+    for (const tr of valid) if (lifeDefault(food) >= fd - tr.t) return tr.t;
+    return valid[valid.length - 1].t;
+  }
+  consume(f, q, fd) {
+    fd = Math.max(fd, this.t0);
+    const food = F[f];
+    let need = q;
+    for (const l of this._lots(f, fd)) {
+      const take = Math.min(l.q, need);
+      l.q -= take; need -= take;
+      if (food.open) l.exp = Math.min(l.exp, fd + food.open);
+      if (need <= 1e-6) return;
+    }
+    const t = this.tripFor(f, fd);
+    const n = Math.ceil((need - 1e-6) / food.pack);
+    (this.buy[t] ||= {})[f] = (this.buy[t][f] || 0) + n;
+    const loc = bestLoc(food, fd - t);
+    const lot = { f, q: n * food.pack - need, av: t, exp: t + lifeAt(food, loc), loc, bought: true };
+    if (food.open) lot.exp = Math.min(lot.exp, fd + food.open);
+    this.lots.push(lot);
+  }
+}
+
+// estoque real -> lotes relativos à semana
+export function relLots(stock, ws) {
+  return stock.filter(s => s.q > 0).map(s => ({ f: s.f, q: s.q, loc: s.loc, exp: diff(ws, s.exp), av: -999, id: s.id }));
+}
+
+// ---------- histórico (para variar ao longo das semanas)
+export function planCounts(plan) {
+  const c = {};
+  const add = f => { if (f) c[f] = (c[f] || 0) + 1; };
+  plan.fr.forEach(add); plan.fo.forEach(add); add(plan.gr);
+  plan.bt.forEach(b => [b.p, b.c, b.l1, b.l2].forEach(add));
+  plan.sn.forEach(add);
+  return c;
+}
+function recentCounts(hist, ws) {
+  const c = {};
+  for (const h of hist) {
+    const age = diff(h.ws, ws) / 7;
+    if (age < 1 || age > 4) continue;
+    const w = age <= 1 ? 1 : age <= 2 ? .7 : .4;
+    for (const [f, n] of Object.entries(h.c)) c[f] = (c[f] || 0) + n * w;
+  }
+  return c;
+}
+
+// ---------- geração do cardápio
+export function generate({ ws, st, lots, hist = [], seed, t0 = 0 }) {
+  const S = structure(st);
+  const rnd = rngFrom(seed);
+  const P = st.people;
+  const plan = { ws, seed, segs: S.segs, batches: S.batches, fr: [], fo: [], bt: [], gr: null, sn: Array(7).fill(null), dn: Array(7).fill('m'), done: {} };
+  let li = 0;
+  for (let d = 0; d < 7; d++) if (S.lightDays.has(d)) plan.dn[d] = st.light[li++ % st.light.length];
+
+  const sim = new Sim(lots, tripsFor(S, t0), t0);
+  const used = {};
+  const recent = recentCounts(hist, ws);
+  const use = f => { used[f] = (used[f] || 0) + 1; };
+
+  const score = (f, need, fd, lastDay) => {
+    const food = F[f];
+    let s = rnd() * 14;
+    const av = sim.avail(f, fd);
+    if (av >= need) s += 60; else if (av > 0) s += 30 * av / need;
+    if (av > 0 && sim.minExp(f, fd) <= lastDay + 2) s += 20; // use primeiro o que vence
+    if (av < need) {
+      const t = sim.tripFor(f, fd);
+      const keeps = lifeDefault(food) >= lastDay - t || (canFreeze(food) && food.life.frz >= lastDay - t);
+      if (!keeps) return -1e9;
+      // embalagem grande demais para o que vai usar e estraga rápido = desperdício
+      const n = Math.ceil((need - av) / food.pack), waste = n * food.pack - (need - av);
+      if (lifeDefault(food) <= 7 && !canFreeze(food)) s -= 30 * waste / food.pack;
+    }
+    s -= (recent[f] || 0) * 18;
+    s -= (used[f] || 0) * 30;
+    return s;
+  };
+  const pick = (cands, need, fd, lastDay, avoid = []) => {
+    let best = null, bs = -Infinity;
+    for (const f of cands) {
+      let s = score(f, need, fd, lastDay);
+      if (avoid.includes(f)) s -= 45;
+      if (s > bs) { bs = s; best = f; }
+    }
+    return best;
+  };
+
+  // feijão da semana
+  plan.gr = pick(GRAINS, F.feijao.por * P * 10, 0, 0, GRAINS.filter(g => (recent[g] || 0) >= 0.9));
+  use(plan.gr);
+
+  for (let d = 0; d < 7; d++) {
+    S.segs.forEach((sg, i) => {
+      if (sg.s !== d) return;
+      const days = sg.e - sg.s + 1;
+      const prevFr = plan.fr[i - 1], prevFo = plan.fo[i - 1];
+      plan.fr[i] = pick(FRUITS, 150 * P * days * 1.4, sg.s, sg.e, [prevFr]); use(plan.fr[i]);
+      plan.fo[i] = pick(LEAVES, 40 * P * days * 1.6, sg.s, sg.e, [prevFo]); use(plan.fo[i]);
+    });
+    S.batches.forEach((bt, i) => {
+      if (bt.s !== d) return;
+      let portions = 0;
+      for (let x = bt.s; x <= bt.e; x++) portions += 1 + (plan.dn[x] === 'm' ? 1 : 0);
+      const prev = plan.bt[i - 1] || {};
+      const p = pick(PROTS, 100 * P * portions, d, d, [prev.p]); use(p);
+      const c = pick(CARBS, 100 * P * portions, d, d, [prev.c]); use(c);
+      const l1 = pick(VEGS, 50 * P * portions, d, bt.e, [prev.l1, prev.l2]); use(l1);
+      const l2 = pick(VEGS.filter(v => v !== l1), 50 * P * portions, d, bt.e, [prev.l1, prev.l2]); use(l2);
+      plan.bt[i] = { p, c, l1, l2 };
+    });
+    // lanche: soma o que já tem em casa, evita repetir no dia seguinte
+    let best = null, bs = -Infinity;
+    for (const key of (st.snacks.length ? st.snacks : ['iogurte'])) {
+      let s = rnd() * 12 - (used[key] || 0) * 15 - (recent[key] || 0) * 2;
+      if (plan.sn[d - 1] === key) s -= 60;
+      for (const [f, q] of SNACKS[key].items) { const av = sim.avail(f, d); if (av >= q * P) s += 18; else if (av > 0) s += 8; }
+      if (s > bs) { bs = s; best = key; }
+    }
+    plan.sn[d] = best; use(best);
+
+    if (d >= t0) for (const m of dayMeals(plan, d, P)) for (const it of m.items) sim.consume(it.f, it.q, it.fd);
+  }
+  return plan;
+}
+
+// ---------- simulação para lista de compras
+export function simulate(plan, st, lots, t0) {
+  const S = structure(st);
+  const sim = new Sim(lots, tripsFor(S, t0), t0);
+  for (let d = Math.max(0, t0); d < 7; d++) {
+    for (const m of dayMeals(plan, d, st.people)) {
+      if (plan.done[`${d}-${m.key}`]) continue;
+      for (const it of m.items) sim.consume(it.f, it.q, it.fd);
+    }
+  }
+  // temperos e básicos: entram quando estão acabando
+  const t = sim.trips[0].t;
+  for (const f of BASICS) {
+    if (sim.avail(f, t) < F[f].pack * 0.15) {
+      (sim.buy[t] ||= {})[f] = (sim.buy[t][f] || 0) + 1;
+      sim.lots.push({ f, q: F[f].pack, av: t, exp: t + lifeAt(F[f], F[f].loc), loc: F[f].loc, bought: true });
+    }
+  }
+  return sim;
+}
+
+// o que vai sobrar comprado e pode estragar
+export function leftovers(sim) {
+  return sim.lots.filter(l => l.bought && l.q > Math.max(F[l.f].por, F[l.f].pack * 0.2) && l.exp < 10 && F[l.f].m !== 'count')
+    .map(l => ({ f: l.f, q: l.q, exp: l.exp, loc: l.loc }));
+}
+
+// projeção do estoque no início da próxima semana
+export function projectNext(sim) {
+  return sim.lots.filter(l => l.q > 1e-3).map(l => ({ ...l, exp: l.exp - 7, av: Math.min(l.av - 7, -1) }));
+}
+
+export const SLOT_OPTIONS = { fr: FRUITS, fo: LEAVES, gr: GRAINS, p: PROTS, c: CARBS, l1: VEGS, l2: VEGS };
