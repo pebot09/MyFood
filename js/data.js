@@ -15,7 +15,12 @@ export const CATS = {
   cafe:    { n: 'Café da manhã', ic: 'cat_cafe' },
   lanche:  { n: 'Lanches',       ic: 'cat_lanche' },
   basico:  { n: 'Temperos',      ic: 'cat_basico' },
+  laticinio: { n: 'Laticínios',  ic: 'queijo' },
+  bebida:  { n: 'Bebidas',       ic: 'garrafa' },
+  mercearia: { n: 'Mercearia',   ic: 'pacote' },
+  outros:  { n: 'Outros',        ic: 'frasco' },
 };
+export const CUSTOM_CATS = ['laticinio', 'bebida', 'mercearia', 'outros', 'cafe', 'lanche', 'basico'];
 
 const L = (gel, frz = 0, desp = 0) => ({ gel, frz, desp });
 
@@ -173,3 +178,65 @@ export const LOCS = {
   frz:  { n: 'Freezer',   ic: 'loc_frz' },
   desp: { n: 'Despensa',  ic: 'loc_desp' },
 };
+
+// ---------- NUTRIÇÃO (aproximada, por 100 g ou 100 ml, base TACO / rótulos comuns)
+// [kcal, proteína, carboidrato, gordura, fibra]. Grãos e cereais: crus (como ficam no estoque).
+const NU = {
+  mamao: [40, .5, 10.4, .1, 1], melao: [29, .7, 7.5, 0, .3], morango: [30, .9, 6.8, .3, 1.7], maca: [56, .3, 15.2, 0, 1.3],
+  melancia: [33, .9, 8.1, 0, .1], banana: [98, 1.3, 26, .1, 2],
+  alface: [11, 1.3, 1.7, .2, 1.8], rucula: [13, 1.8, 2.2, .1, 1.7], agriao: [17, 2.7, 2.3, .2, 2.1], couve: [27, 2.9, 4.3, .5, 3.1],
+  espinafre: [16, 2, 2.6, .2, 2.1], repolho: [17, .9, 3.9, .1, 1.9], chicoria: [14, 1.1, 2.9, .1, 2.2], bertalha: [24, 2, 4.3, .2, 2.5],
+  abobrinha: [19, 1.1, 4.3, .1, 1.4], abobora: [39, 1.7, 8.4, .5, 2.2], berinjela: [20, 1.2, 4.4, .1, 2.9], beterraba: [49, 1.9, 11.1, .1, 3.4],
+  brocolis: [25, 3.6, 4, .3, 2.9], cenoura: [34, 1.3, 7.7, .2, 3.2], chuchu: [17, .7, 4.1, .1, 1.3], couveflor: [23, 1.9, 4.5, .2, 2.4],
+  jilo: [27, 1.4, 6.2, .2, 4.8], palmito: [23, 1.8, 4.3, .4, 2.5], pepino: [10, .9, 2, 0, 1.1], quiabo: [30, 1.9, 6.4, .3, 4.6],
+  rabanete: [14, 1.4, 2.7, .1, 2.2], tomate: [15, 1.1, 3.1, .2, 1.2],
+  frango: [119, 21.5, 0, 3, 0], boi: [133, 21.7, 0, 4.5, 0], porco: [176, 22.6, 0, 8.8, 0], peixe: [96, 20, 0, 1.7, 0],
+  arroz: [360, 7.3, 77.5, 1.9, 4.8], quinoa: [368, 14, 64, 6, 7], batata: [64, 1.8, 14.7, 0, 1.2], aipim: [151, 1.1, 36.2, .3, 1.9],
+  feijao: [329, 20, 61, 1.3, 18.4], grao: [355, 21.2, 57.9, 5.4, 12.4], lentilha: [339, 23.2, 62, .8, 16.9],
+  pao: [300, 8, 58.6, 3.1, 2.3], ovo: [143, 13, 1.6, 8.9, 0], cafe: [0, 0, 0, 0, 0],
+  farelo: [246, 17.3, 66, 7, 15.4], tapioca: [240, 0, 60, 0, 0], ricota: [160, 8, 4, 12, 0], iogp: [62, 8.5, 6, .5, 0],
+  iogn: [42, 4.3, 5.9, .3, 0], granola: [390, 10, 62, 11, 9], whey: [370, 88, 3, 1, 0], linhaca: [495, 14.1, 43.3, 32.3, 33.5],
+  sabobora: [560, 30, 10, 49, 6], azeite: [813, 0, 0, 92, 0], limao: [22, .4, 7, 0, .3],
+  alho: [0, 0, 0, 0, 0], gengibre: [0, 0, 0, 0, 0], curcuma: [0, 0, 0, 0, 0], canela: [0, 0, 0, 0, 0], cravo: [0, 0, 0, 0, 0], sal: [0, 0, 0, 0, 0],
+};
+// peso de 1 unidade (g) para alimentos contados
+const W = { maca: 130, banana: 70, pao: 50, ovo: 50, iogp: 150, iogn: 170, alho: 0, limao: 30 };
+for (const f of FOODS) {
+  const n = NU[f.id];
+  if (n) f.nu = { kcal: n[0], prot: n[1], carb: n[2], gord: n[3], fib: n[4], approx: true };
+  if (W[f.id] != null) f.w = W[f.id];
+}
+
+// ---------- MODELOS para cadastrar alimentos da casa (dá pra corrigir com o print do rótulo)
+const T = (kcal, prot, carb, gord, sat, fib, sod) => ({ kcal, prot, carb, gord, sat, fib, sod, approx: true });
+export const TEMPLATES = {
+  requeijao: { n: 'Requeijão', cat: 'laticinio', ic: 'pote', u: 'g', pack: 200, pl: 'copo 200 g', loc: 'gel', days: 45, open: 10, nu: T(257, 9.6, 2.4, 23.4, 14, 0, 558) },
+  mussarela: { n: 'Mussarela', cat: 'laticinio', ic: 'queijo', u: 'g', pack: 150, pl: 'fatiada 150 g', loc: 'gel', days: 30, open: 7, nu: T(330, 22.6, 3, 25.2, 15, 0, 581) },
+  prato:     { n: 'Queijo prato', cat: 'laticinio', ic: 'queijo', u: 'g', pack: 150, pl: 'fatiado 150 g', loc: 'gel', days: 30, open: 7, nu: T(360, 22.7, 1.9, 29.1, 17, 0, 580) },
+  parmesao:  { n: 'Parmesão', cat: 'laticinio', ic: 'parmesao', u: 'g', pack: 100, pl: 'ralado 100 g', loc: 'gel', days: 60, open: 30, nu: T(453, 35.6, 1.7, 33.5, 20, 0, 1844) },
+  manteiga:  { n: 'Manteiga', cat: 'laticinio', ic: 'manteiga', u: 'g', pack: 200, pl: 'pote 200 g', loc: 'gel', days: 90, open: 30, always: true, nu: T(726, .4, .1, 82.4, 48, 0, 579) },
+  mate:      { n: 'Mate (bebida)', cat: 'bebida', ic: 'garrafa', u: 'ml', pack: 1500, pl: 'garrafa 1,5 L', loc: 'gel', days: 60, open: 5, always: true, nu: null },
+  biscoito:  { n: 'Biscoito integral', cat: 'mercearia', ic: 'biscoito', u: 'g', pack: 200, pl: 'pacote 200 g', loc: 'desp', days: 120, open: 15, nu: T(420, 9.9, 66, 13, 4, 6, 800) },
+  macarrao:  { n: 'Macarrão integral', cat: 'mercearia', ic: 'macarrao', u: 'g', pack: 500, pl: 'pacote 500 g', loc: 'desp', days: 365, open: 180, nu: T(350, 13, 72, 2, .5, 8, 5) },
+};
+
+// "do cardápio": ingredientes que seguem o que o app escolheu para o dia
+export const PLACEHOLDERS = {
+  '@salada':   { n: 'Salada do dia', ic: 'alface', step: 1 },
+  '@fruta':    { n: 'Fruta do dia', ic: 'cat_fruta', step: .5 },
+  '@legumes':  { n: 'Legumes da marmita', ic: 'cenoura', step: .5 },
+  '@proteina': { n: 'Proteína da marmita', ic: 'frango', step: .5 },
+  '@carbo':    { n: 'Carboidrato da marmita', ic: 'arroz', step: .5 },
+  '@feijao':   { n: 'Feijão da semana', ic: 'feijao', step: .5 },
+};
+
+// sugestões prontas de "opções da casa"
+export const OPTION_TEMPLATES = [
+  { tpl: 'biscoito_requeijao', n: 'Biscoito com requeijão', meal: 'ceia', ic: 'biscoito', max: 2,
+    items: [['tpl:biscoito', 30], ['tpl:requeijao', 30]], how: '4 a 5 biscoitos com 1 colher de sopa de requeijão.' },
+  { tpl: 'pao_queijo', n: 'Pão com queijo', meal: 'cafe', ic: 'queijo', max: 2,
+    items: [['@fruta', 1], ['pao', 1], ['tpl:mussarela', 30], ['cafe', 10]], how: 'Fruta + pão francês com 2 fatias de queijo (pode ir ao forno) + café sem açúcar.' },
+  { tpl: 'macarrao', n: 'Macarrão com legumes', meal: 'jantar', ic: 'macarrao', max: 1,
+    items: [['@salada', 1], ['tpl:macarrao', 70], ['tomate', 100], ['@legumes', 1], ['@proteina', 1], ['tpl:parmesao', 10]],
+    how: 'Cozinhe o macarrão. Refogue alho e tomate, junte os legumes e a proteína da marmita. Parmesão por cima e salada ao lado.' },
+];

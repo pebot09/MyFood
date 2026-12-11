@@ -1,5 +1,7 @@
-import { F, FOODS, CATS, MEALS, SNACKS, LIGHT, WEEKDAYS, WD, LOCS, byCat } from './data.js';
-import { icon, robot, starburst } from './icons.js';
+import { F, FOODS, CATS, MEALS, SNACKS, LIGHT, WEEKDAYS, WD, LOCS, byCat, TEMPLATES, CUSTOM_CATS, PLACEHOLDERS, OPTION_TEMPLATES } from './data.js';
+import { OPTS, syncCustom, fromTemplate, sumNutr, NU_LABELS, looksUltra } from './custom.js';
+import { readPrint, readBarcode, lookupProduct } from './scan.js';
+import { icon, robot, starburst, GALLERY } from './icons.js';
 import { todayISO, addDays, parse, diff, cookPlan, dayMeals, leftovers, SLOT_OPTIONS, lifeAt } from './engine.js';
 import {
   state, save, onChange, ensurePlan, curWeek, nextWeek, todayIdx, shoppingSim, addStock, takeStock, giveBack,
@@ -41,7 +43,8 @@ function mealText(f, q) {
   if (food.cat === 'fruta') return '1 prato';
   if (food.cat === 'folha') return 'à vontade';
   if (food.sv) return food.sv;
-  return `${q} g`;
+  if (food.m === 'count') return `${Math.round(q * 10) / 10}`;
+  return `${Math.round(q)} ${food.u === 'ml' ? 'ml' : 'g'}`;
 }
 const dayName = (ws, d) => WEEKDAYS[parse(addDays(ws, d)).getDay()];
 const dayShort = (ws, d) => WD[parse(addDays(ws, d)).getDay()];
@@ -120,11 +123,11 @@ function mealCard(m, d, ws, { swap = false, canDone = false } = {}) {
   return `<article class="meal ${m.key} ${done ? 'done' : ''}">
     <header>
       <div class="meal-ic">${icon(m.ic || meta.ic)}</div>
-      <div class="meal-t" ${titleBtn}><b>${meta.n}</b>${sub ? `<span class="${titleBtn ? 'swapline' : ''}">${esc(sub)}${titleBtn ? ' ⟳' : ''}</span>` : ''}</div>
+      <div class="meal-t" ${titleBtn}><b>${meta.n}</b>${sub || titleBtn ? `<span class="${titleBtn ? 'swapline' : ''}">${esc(sub || 'Do plano')}${titleBtn ? ' ⟳' : ''}</span>` : ''}${m.fora ? '<em class="selo">fora do plano</em>' : ''}</div>
       ${canDone ? `<button class="done-btn" data-act="done" data-ws="${ws}" data-d="${d}" data-m="${m.key}" aria-label="comi">${done ? icon('check') : '<i></i>'}<small>${done ? 'feito' : 'comi'}</small></button>` : ''}
     </header>
     <div class="foods">${foodsRow(m.items, P, swap)}</div>
-    <details><summary>como fazer</summary><p>${esc(m.how)}</p></details>
+    <details><summary>como fazer</summary><p>${esc(m.how)}</p><p class="nutri">${nutriLine(sumNutr(m.items), P)}</p></details>
     ${done ? '<div class="stamp">OK!</div>' : ''}
   </article>`;
 }
@@ -258,10 +261,17 @@ function viewEstoque() {
 function catalogSheet(mode) {
   const cats = Object.entries(CATS);
   const cur = sheetCtx?.cat || 'fruta';
-  return `<h2>${mode === 'extra' ? 'Adicionar à lista' : 'O que tem em casa?'}</h2>
+  const tpls = mode === 'extra' || mode === 'opt' ? [] : Object.entries(TEMPLATES)
+    .filter(([k, t]) => t.cat === cur && !state.foods.some(f => f.tpl === k));
+  const ph = mode === 'opt' ? `<h3 class="sub">Do cardápio do dia</h3><div class="grid pick">${Object.entries(PLACEHOLDERS).map(([k, v]) =>
+    `<button class="tile" data-act="opt-add" data-f="${k}">${icon(v.ic)}<small>${v.n}</small></button>`).join('')}</div><h3 class="sub">Alimentos</h3>` : '';
+  return `<h2>${mode === 'extra' ? 'Adicionar à lista' : mode === 'opt' ? 'Ingrediente' : 'O que tem em casa?'}</h2>
+    ${mode === 'stock' ? importRow() : ''}${ph}
     <div class="cats">${cats.map(([k, c]) => `<button class="${k === cur ? 'on' : ''}" data-act="cat" data-cat="${k}" data-mode="${mode}">${icon(c.ic, 'mini')}<small>${c.n}</small></button>`).join('')}</div>
     <div class="grid pick">${byCat(cur).map(f => `
-      <button class="tile" data-act="${mode === 'extra' ? 'extra-pick' : 'new'}" data-f="${f.id}">${icon(f.id)}<small>${esc(f.n)}</small></button>`).join('')}</div>`;
+      <button class="tile" data-act="${mode === 'extra' ? 'extra-pick' : mode === 'opt' ? 'opt-add' : 'new'}" data-f="${f.id}">${icon(f.id)}<small>${esc(f.n)}</small></button>`).join('')}
+      ${tpls.map(([k, t]) => `<button class="tile tpl" data-act="tpl-food" data-k="${k}">${icon(t.ic)}<small>+ ${esc(t.n)}</small></button>`).join('')}
+      ${CUSTOM_CATS.includes(cur) && mode !== 'extra' ? `<button class="tile tpl" data-act="food-new" data-cat="${cur}">${icon('plus')}<small>Outro</small></button>` : ''}</div>`;
 }
 
 function editorSheet(f, loc, isNew) {
@@ -288,6 +298,7 @@ function editorSheet(f, loc, isNew) {
     ${g && !isNew ? `<p class="tip">${icon('calendar', 'mini')} ${daysLeft(exp) < 0 ? 'Passou da validade estimada' : `Bom até ${parse(exp).getDate()}/${parse(exp).getMonth() + 1}`} ${expBadge(exp)}</p>` : ''}
     ${food.tip ? `<p class="tip">${icon('sun', 'mini')} ${esc(food.tip)}</p>` : ''}
     <div class="actions">
+      ${food.custom ? `<button class="btn ghost" data-act="food-edit" data-f="${f}">Cadastro</button>` : ''}
       ${!isNew ? `<button class="btn danger" data-act="gone">${icon('trash', 'mini')} Acabou</button>` : ''}
       <button class="btn" data-act="save-stock">${icon('check', 'mini')} Salvar</button>
     </div></div>`;
@@ -355,6 +366,7 @@ function viewAjustes() {
     <section class="card set"><div class="set-h">${icon('panela')}<b>Tenho air fryer</b></div>
       <button class="switch ${st.airfryer ? 'on' : ''}" data-act="set" data-k="airfryer" data-v="${st.airfryer ? 0 : 1}"><i></i></button></section>
 
+    ${ajustesExtras()}
     <section class="card set col">
       <div class="set-h">${icon('cloud')}<b>Backup no GitHub</b></div>
       <p class="tip">Salva tudo no repositório <b>${esc(c.owner)}/${esc(c.repo)}</b>, branch <b>${esc(c.branch)}</b>. ${c.last ? `Último: ${new Date(c.last).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}` : 'Ainda sem backup.'}</p>
@@ -430,6 +442,7 @@ function slotValue(plan, s) {
   if (s.k === 'dn') return plan.dn[s.d];
 }
 function swapSheet(s) {
+  if (s.k === 'meal') return mealSwapSheet(s.d, s.m);
   const plan = state.plans[selWs()];
   const cur = slotValue(plan, s);
   let opts, html;
@@ -451,6 +464,19 @@ function swapSheet(s) {
 }
 function applySwap(s, v) {
   const plan = state.plans[selWs()];
+  if (s.k === 'meal') {
+    const key = `${s.d}-${s.m}`;
+    plan.x ||= {};
+    const [kind, val] = v.split(':');
+    if (kind === 'x') { plan.x[key] = val; if (s.m === 'jantar') plan.dn[s.d] = 'x'; }
+    else {
+      delete plan.x[key];
+      if (kind === 'sn') plan.sn[s.d] = val;
+      if (kind === 'dn') plan.dn[s.d] = val;
+      if (s.m === 'jantar' && plan.dn[s.d] === 'x') plan.dn[s.d] = 'm';
+    }
+    return save();
+  }
   if (s.k === 'fr') plan.fr[s.i] = v;
   else if (s.k === 'fo') {
     const pair = plan.fo[s.i], o = 1 - s.j;
@@ -544,8 +570,8 @@ document.addEventListener('click', async e => {
       break;
     case 'swap': swapSheet(JSON.parse(ds.slot)); break;
     case 'pick': applySwap(sheetCtx.swap, ds.v); closeSheet(); toast('Trocado!', 'dice'); break;
-    case 'add': openSheet(catalogSheet('stock'), { cat: 'fruta', mode: 'stock' }); break;
-    case 'extra': openSheet(catalogSheet('extra'), { cat: 'fruta', mode: 'extra' }); break;
+    case 'add': openCatalog('stock'); break;
+    case 'extra': openCatalog('extra'); break;
     case 'cat': sheetCtx.cat = ds.cat; $('#sheet-body').innerHTML = catalogSheet(ds.mode); break;
     case 'extra-pick': {
       const ws = selWs(), sim = shoppingSim(ws), t = ui.trip ?? sim.trips[0].t, key = `${ws}:${t}`;
@@ -676,6 +702,400 @@ document.addEventListener('visibilitychange', () => {
   else render(); // virou o dia / a semana enquanto o app estava fechado
 });
 
+
+// =====================================================================
+// ALIMENTOS DA CASA, LEITURA DE PRINT/CÓDIGO E OPÇÕES DA CASA
+// =====================================================================
+function openCatalog(mode, extra = {}) {
+  sheetCtx = { cat: mode === 'opt' ? 'laticinio' : 'fruta', mode, ...extra };
+  openSheet(catalogSheet(mode), sheetCtx);
+}
+
+const r1 = v => Math.round(v);
+function nutriLine(n, P = 1) {
+  if (!n || !n.kcal) return '';
+  return `≈ ${r1(n.kcal / P)} kcal · ${r1(n.prot / P)} g proteína · ${r1(n.carb / P)} g carbo · ${r1(n.gord / P)} g gordura${n.missing ? ' · <i>sem dados de algum item</i>' : ''}`;
+}
+
+function importRow() {
+  return `<div class="import-row">
+    <button data-act="imp-print">${icon('caixinha')}<b>Ler print</b><small>Desrotulando ou foto do rótulo</small></button>
+    <button data-act="imp-code">${icon('pacote')}<b>Código de barras</b><small>foto do código</small></button>
+  </div>
+  <input type="file" id="pic-print" accept="image/*" hidden>
+  <input type="file" id="pic-code" accept="image/*" capture="environment" hidden>`;
+}
+
+// ---------- formulário de alimento
+const NEW_FOOD = cat => ({ n: '', brand: '', cat: cat || 'laticinio', ic: 'pacote', u: 'g', pack: 200, pl: '', loc: 'gel', days: 30, open: 7, always: false, nu: {}, ingr: '' });
+
+function foodForm() {
+  const c = sheetCtx.food;
+  const chip = (k, v, label) => `<button class="${c[k] === v ? 'on' : ''}" data-act="ff" data-k="${k}" data-v="${v}">${label}</button>`;
+  const step = (k, v, txt) => `<div class="stepper"><button data-act="ff-step" data-k="${k}" data-dir="-1">−</button><b>${txt}</b><button data-act="ff-step" data-k="${k}" data-dir="1">+</button></div>`;
+  const ultra = c.nova === 4 || looksUltra(c.ingr);
+  const base = c.u === 'ml' ? '100 ml' : '100 g';
+  const src = c.nu?.src === 'print' ? 'do print do rótulo' : c.nu?.src === 'off' ? 'do Open Food Facts' : c.nu?.approx ? 'aproximados (tabela TACO): leia o print pra ficar exato' : '';
+  return `<div class="form">
+    <h2>${sheetCtx.isNew ? 'Novo alimento' : 'Cadastro'}</h2>
+    ${importRow()}
+    <div id="scan-status" class="status"></div>
+    <div class="ff-head">
+      <div class="big-ic">${icon(c.ic)}</div>
+      <div class="ff-names">
+        <input data-field="n" placeholder="Nome (ex.: Requeijão)" value="${esc(c.n)}">
+        <input data-field="brand" placeholder="Marca (opcional)" value="${esc(c.brand || '')}">
+      </div>
+    </div>
+    ${ultra ? `<p class="tip warn-tip">⚠️ Parece <b>ultraprocessado</b> (pelos ingredientes). O plano pede pra evitar.</p>` : ''}
+    <div class="gallery">${GALLERY.map(g => `<button class="${c.ic === g ? 'on' : ''}" data-act="ff" data-k="ic" data-v="${g}">${icon(g)}</button>`).join('')}</div>
+    <div class="ctl col"><span>Tipo</span><div class="chips">${CUSTOM_CATS.map(k => chip('cat', k, CATS[k].n)).join('')}</div></div>
+    <div class="ctl"><span>Embalagem</span><div class="pack-in"><input data-field="pack" inputmode="decimal" value="${esc(c.pack)}"><div class="chips">${chip('u', 'g', 'g')}${chip('u', 'ml', 'ml')}${chip('u', 'un', 'un')}</div></div></div>
+    ${c.u === 'un' ? `<div class="ctl"><span>Peso de 1 unidade (g)</span><input class="small-in" data-field="w" inputmode="decimal" value="${esc(c.w || '')}"></div>` : ''}
+    <div class="ctl"><span>Onde fica</span><div class="chips">${Object.entries(LOCS).map(([k, v]) => chip('loc', k, v.n)).join('')}</div></div>
+    <div class="ctl"><span>Dura fechado</span>${step('days', c.days, `${c.days} dias`)}</div>
+    <div class="ctl"><span>Depois de aberto</span>${step('open', c.open, c.open ? `${c.open} dias` : '—')}</div>
+    <div class="ctl"><span>Compro sempre<small>entra na lista quando acaba</small></span><button class="switch ${c.always ? 'on' : ''}" data-act="ff" data-k="always" data-v="${c.always ? 0 : 1}"><i></i></button></div>
+    <h3 class="sub">Informação nutricional <small>por ${base}</small></h3>
+    ${src ? `<p class="tip">Valores ${src}.</p>` : ''}
+    <div class="nu-grid">${Object.entries(NU_LABELS).map(([k, [n, u]]) => `<label><span>${n}</span><span class="nu-in"><input data-nu="${k}" inputmode="decimal" value="${c.nu?.[k] ?? ''}"><i>${u}</i></span></label>`).join('')}</div>
+    <details ${c.ingr ? '' : ''}><summary>ingredientes</summary><textarea data-field="ingr" rows="3" placeholder="Lista de ingredientes (opcional)">${esc(c.ingr || '')}</textarea></details>
+    <div class="actions">
+      ${!sheetCtx.isNew ? `<button class="btn danger" data-act="ff-del">${icon('trash', 'mini')} Excluir</button>` : ''}
+      <button class="btn" data-act="ff-save">${icon('check', 'mini')} Salvar</button>
+    </div>
+    <input type="hidden" id="ff-code-in">
+  </div>`;
+}
+function openFoodForm(food, isNew, then = null) {
+  sheetCtx = { form: 'food', food: JSON.parse(JSON.stringify(food)), isNew, then };
+  openSheet(foodForm(), sheetCtx);
+}
+const rerenderForm = () => { const y = $('.sheet-card').scrollTop; $('#sheet-body').innerHTML = sheetCtx.form === 'food' ? foodForm() : optForm(); $('.sheet-card').scrollTop = y; };
+
+// adivinha ícone e tipo pelo nome
+function guessKind(name = '') {
+  const n = name.toLowerCase();
+  const R = [[/manteiga/, 'manteiga', 'laticinio'], [/requeij|cream cheese|ricota|creme/, 'pote', 'laticinio'], [/parmes/, 'parmesao', 'laticinio'],
+    [/queijo|mussarela|muçarela|prato|minas/, 'queijo', 'laticinio'], [/leite/, 'caixinha', 'laticinio'], [/iogurte/, 'iogp', 'laticinio'],
+    [/mate|chá|cha |suco|refri|água|agua|bebida/, 'garrafa', 'bebida'], [/biscoit|bolacha|cracker|torrada/, 'biscoito', 'mercearia'],
+    [/macarr|massa|espaguete|penne/, 'macarrao', 'mercearia'], [/geleia|mel|pasta|azeitona|conserva/, 'frasco', 'mercearia']];
+  for (const [re, ic, cat] of R) if (re.test(n)) return { ic, cat };
+  return {};
+}
+function mergeFood(target, data) {
+  if (data.n && !target.n) target.n = data.n;
+  if (data.brand && !target.brand) target.brand = data.brand;
+  for (const k of ['cat', 'ic', 'u']) if (data[k] && target._fresh) target[k] = data[k];
+  if (data.pack) target.pack = data.pack;
+  if (data.pl) target.pl = data.pl;
+  if (data.ingr) target.ingr = data.ingr;
+  if (data.nova) target.nova = data.nova;
+  if (data.code) target.code = data.code;
+  const nu = Object.fromEntries(Object.entries(data.nu || {}).filter(([, v]) => v != null && !Number.isNaN(v)));
+  if (Object.keys(nu).length) target.nu = { ...nu, src: data.src };
+}
+
+function saveFood() {
+  const c = sheetCtx.food;
+  if (!c.n.trim()) return toast('Dê um nome ao alimento', 'pacote');
+  c.pack = Math.max(1, +String(c.pack).replace(',', '.') || 1);
+  if (c.u === 'un') c.w = +String(c.w || '').replace(',', '.') || 0;
+  if (!c.pl || sheetCtx.plAuto) c.pl = c.u === 'un' ? 'unidade' : `${c.pack} ${c.u}`;
+  delete c._fresh;
+  let id = c.id;
+  if (sheetCtx.isNew) { id = c.id || 'c_' + Math.random().toString(36).slice(2, 8); c.id = id; state.foods.push(c); }
+  else state.foods = state.foods.map(f => (f.id === id ? c : f));
+  syncCustom(state);
+  replan();
+  save();
+  const then = sheetCtx.then;
+  toast('Alimento salvo', id);
+  if (then?.opt) { then.opt.items.push([id, F[id].m === 'count' ? 1 : 30]); openOptForm(then.opt, then.isNew); return; }
+  if (sheetCtx.isNew) {
+    const food = F[id];
+    sheetCtx = { f: id, loc: food.loc, origLoc: food.loc, q: food.pack, isNew: true };
+    openSheet(editorSheet(id, food.loc, true), sheetCtx);
+  } else closeSheet();
+}
+
+function deleteFood() {
+  const id = sheetCtx.food.id;
+  if (!confirm(`Excluir ${sheetCtx.food.n}? Sai do estoque e das opções da casa.`)) return;
+  state.foods = state.foods.filter(f => f.id !== id);
+  state.stock = state.stock.filter(s => s.f !== id);
+  for (const o of state.options) o.items = o.items.filter(([f]) => f !== id);
+  for (const k of Object.keys(state.cart)) delete state.cart[k][id];
+  for (const k of Object.keys(state.extras)) delete state.extras[k][id];
+  syncCustom(state); replan(); save(); closeSheet();
+  toast('Excluído', 'trash');
+}
+
+// ---------- leitura de print e código de barras
+const status = html => { const el = $('#scan-status'); if (el) el.innerHTML = html; };
+async function handlePrint(file) {
+  if (sheetCtx?.form !== 'food') openFoodForm({ ...NEW_FOOD(), _fresh: true }, true);
+  status(`${robot('oh', 'tiny')}<span>Lendo o print… <b id="ocr-p">0%</b></span>`);
+  try {
+    const r = await readPrint(file, p => { const el = $('#ocr-p'); if (el) el.textContent = Math.round(p * 100) + '%'; });
+    const found = Object.keys(r.nu).length;
+    if (!found && !r.name) { status(''); return toast('Não consegui ler esse print', 'caixinha'); }
+    mergeFood(sheetCtx.food, { ...r, n: r.name, ...guessKind(r.name), src: 'print' });
+    rerenderForm();
+    status(`<span>✓ Li ${found} valores${r.name ? ` e o nome “${esc(r.name)}”` : ''}. Confira antes de salvar.</span>`);
+  } catch (err) { status(''); toast(err.message, 'caixinha'); }
+}
+async function handleCode(file) {
+  if (sheetCtx?.form !== 'food') openFoodForm({ ...NEW_FOOD(), _fresh: true }, true);
+  status(`${robot('oh', 'tiny')}<span>Procurando o código…</span>`);
+  try {
+    const code = await readBarcode(file);
+    if (!code) { status(''); return toast('Não achei o código na foto. Tente mais perto.', 'pacote'); }
+    await fetchCode(code);
+  } catch (err) { status(''); toast(err.message, 'pacote'); }
+}
+async function fetchCode(code) {
+  status(`${robot('oh', 'tiny')}<span>Código ${esc(code)}. Buscando o produto…</span>`);
+  const p = await lookupProduct(code);
+  if (!p) { sheetCtx.food.code = code; status(`<span>Código ${esc(code)} não está na base. Use <b>Ler print</b> pros valores.</span>`); return; }
+  mergeFood(sheetCtx.food, { ...p, ...guessKind(p.n), src: 'off' });
+  if (p.n) sheetCtx.food.n = sheetCtx.food.n || p.n;
+  rerenderForm();
+  status(`<span>✓ Achei: <b>${esc(p.n || code)}</b>${p.brand ? ` (${esc(p.brand)})` : ''}. Confira os valores.</span>`);
+}
+
+// ---------- opções da casa
+const MEAL_N = { cafe: 'Café da manhã', lanche: 'Lanche', jantar: 'Jantar', ceia: 'Ceia' };
+const NEW_OPT = meal => ({ n: '', meal: meal || 'ceia', ic: 'pote', max: 2, on: true, ok: false, how: '', items: [] });
+
+function optCompare(opt) {
+  const ws = curWeek(), plan = ensurePlan(ws), d = Math.max(0, todayIdx(ws));
+  const P = state.settings.people;
+  const p2 = JSON.parse(JSON.stringify(plan));
+  delete p2.x[`${d}-${opt.meal}`];
+  if (opt.meal === 'jantar' && p2.dn[d] === 'x') p2.dn[d] = 'm';
+  const official = dayMeals(p2, d, P).find(m => m.key === opt.meal);
+  OPTS.__tmp = opt;
+  p2.x[`${d}-${opt.meal}`] = '__tmp';
+  if (opt.meal === 'jantar') p2.dn[d] = 'x';
+  const mine = dayMeals(p2, d, P).find(m => m.key === opt.meal);
+  delete OPTS.__tmp;
+  return { mine: sumNutr(mine.items), official: sumNutr(official.items), officialName: official.name || 'do plano' };
+}
+
+function qtyLabel(f, q) {
+  if (f.startsWith('@')) return q === 1 ? '1 porção' : `${q}×`;
+  const food = F[f];
+  if (food.m === 'count') return `${q} un`;
+  return `${q} ${food.u === 'ml' ? 'ml' : 'g'}`;
+}
+
+function optForm() {
+  const o = sheetCtx.opt;
+  const cmp = o.items.length ? optCompare(o) : null;
+  const P = state.settings.people;
+  const ultra = o.items.some(([f]) => F[f] && (F[f].nova === 4 || looksUltra(F[f].ingr)));
+  return `<div class="form">
+    <h2>${sheetCtx.isNew ? 'Nova opção da casa' : 'Opção da casa'}</h2>
+    <div class="ff-head">
+      <div class="big-ic">${icon(o.ic)}</div>
+      <div class="ff-names"><input data-ofield="n" placeholder="Nome (ex.: Biscoito com requeijão)" value="${esc(o.n)}"></div>
+    </div>
+    <div class="ctl col"><span>No lugar de</span><div class="chips">${Object.entries(MEAL_N).map(([k, n]) => `<button class="${o.meal === k ? 'on' : ''}" data-act="of" data-k="meal" data-v="${k}">${n}</button>`).join('')}</div></div>
+    <div class="gallery">${[...GALLERY, 'meal_cafe', 'meal_lanche', 'meal_ceia', 'snack_iogurte', 'dinner_salada'].map(g => `<button class="${o.ic === g ? 'on' : ''}" data-act="of" data-k="ic" data-v="${g}">${icon(g)}</button>`).join('')}</div>
+    <h3 class="sub">Ingredientes <small>por pessoa</small></h3>
+    <div class="ingr">${o.items.map(([f, q], i) => `<div class="ingr-row">
+        ${icon(f.startsWith('@') ? PLACEHOLDERS[f].ic : f)}<span>${esc(f.startsWith('@') ? PLACEHOLDERS[f].n : F[f].n)}</span>
+        <div class="stepper"><button data-act="oq" data-i="${i}" data-dir="-1">−</button><b>${qtyLabel(f, q)}</b><button data-act="oq" data-i="${i}" data-dir="1">+</button></div>
+        <button class="x" data-act="orm" data-i="${i}">✕</button></div>`).join('') || '<p class="tip">Nenhum ainda.</p>'}</div>
+    <button class="btn ghost wide" data-act="o-add">${icon('plus', 'mini')} Ingrediente</button>
+    ${cmp ? `<div class="compare">
+      <div><b>Sua opção</b><span>${nutriLine(cmp.mine, P) || '—'}</span></div>
+      <div><b>Plano (${esc(cmp.officialName)})</b><span>${nutriLine(cmp.official, P) || '—'}</span></div>
+      ${cmp.mine.kcal && cmp.official.kcal ? `<p class="${cmp.mine.prot < cmp.official.prot * .7 ? 'warn-tip' : ''}">${diffText(cmp.mine, cmp.official)}</p>` : ''}
+    </div>` : ''}
+    ${ultra ? `<p class="tip warn-tip">⚠️ Tem item com cara de ultraprocessado. Melhor deixar pra poucas vezes.</p>` : ''}
+    <div class="ctl"><span>Até quantas vezes por semana</span><div class="stepper"><button data-act="of-max" data-dir="-1">−</button><b>${o.max}×</b><button data-act="of-max" data-dir="1">+</button></div></div>
+    <div class="ctl"><span>Liberado pela nutri<small>tira o selo “fora do plano”</small></span><button class="switch ${o.ok ? 'on' : ''}" data-act="of" data-k="ok" data-v="${o.ok ? 0 : 1}"><i></i></button></div>
+    <details><summary>como fazer</summary><textarea data-ofield="how" rows="3" placeholder="Modo de preparo (opcional)">${esc(o.how || '')}</textarea></details>
+    <div class="actions">
+      ${!sheetCtx.isNew ? `<button class="btn danger" data-act="o-del">${icon('trash', 'mini')} Excluir</button>` : ''}
+      <button class="btn" data-act="o-save">${icon('check', 'mini')} Salvar</button>
+    </div></div>`;
+}
+function diffText(a, b) {
+  const dk = r1(a.kcal - b.kcal), dp = r1(a.prot - b.prot);
+  const sg = v => (v > 0 ? `+${v}` : `${v}`);
+  return `Diferença: ${sg(dk)} kcal e ${sg(dp)} g de proteína em relação ao plano.`;
+}
+function openOptForm(opt, isNew) {
+  sheetCtx = { form: 'opt', opt: JSON.parse(JSON.stringify(opt)), isNew };
+  openSheet(optForm(), sheetCtx);
+}
+function saveOpt() {
+  const o = sheetCtx.opt;
+  if (!o.n.trim()) return toast('Dê um nome à opção', 'meal_ceia');
+  if (!o.items.length) return toast('Coloque pelo menos 1 ingrediente', 'meal_ceia');
+  if (sheetCtx.isNew) { o.id = 'o_' + Math.random().toString(36).slice(2, 8); state.options.push(o); }
+  else state.options = state.options.map(x => (x.id === o.id ? o : x));
+  syncCustom(state); replan(); save(); closeSheet();
+  toast(o.on && o.max ? `Entra até ${o.max}× na semana` : 'Opção salva', 'calendar');
+}
+
+// cria uma sugestão pronta, cadastrando os alimentos que faltarem
+function addOptionTemplate(tplKey) {
+  const t = OPTION_TEMPLATES.find(x => x.tpl === tplKey);
+  const items = t.items.map(([f, q]) => {
+    if (!f.startsWith('tpl:')) return [f, q];
+    const k = f.slice(4);
+    const SAME = { requeijao: /requeij/i, biscoito: /biscoit|bolacha|cracker/i, mussarela: /mussarela|muçarela|mozzarella/i,
+      prato: /prato/i, parmesao: /parmes/i, macarrao: /macarr|massa/i, manteiga: /manteiga/i, mate: /mate/i };
+    let food = state.foods.find(x => x.tpl === k) || state.foods.find(x => SAME[k]?.test(x.n));
+    if (!food) { food = fromTemplate(k, 'c_' + k + '_' + Math.random().toString(36).slice(2, 5)); state.foods.push(food); }
+    return [food.id, q];
+  });
+  syncCustom(state);
+  openOptForm({ ...NEW_OPT(t.meal), n: t.n, ic: t.ic, max: t.max, how: t.how, tpl: t.tpl, items }, true);
+}
+
+// ---------- trocar uma refeição inteira
+function mealSwapSheet(d, key) {
+  const ws = selWs(), plan = state.plans[ws], P = state.settings.people;
+  const clone = () => JSON.parse(JSON.stringify(plan));
+  const mealOf = p2 => dayMeals(p2, d, P).find(m => m.key === key);
+  const k = `${d}-${key}`;
+  const off = patch => { const p2 = clone(); delete p2.x[k]; if (key === 'jantar' && p2.dn[d] === 'x') p2.dn[d] = 'm'; patch?.(p2); return mealOf(p2); };
+  const list = [];
+  if (key === 'lanche') for (const [s, v] of Object.entries(SNACKS)) list.push({ v: `sn:${s}`, n: v.n, ic: v.ic, meal: off(p => (p.sn[d] = s)) });
+  else if (key === 'jantar') {
+    list.push({ v: 'dn:m', n: 'Marmita (igual almoço)', ic: 'marmita', meal: off(p => (p.dn[d] = 'm')) });
+    for (const [s, v] of Object.entries(LIGHT)) list.push({ v: `dn:${s}`, n: v.n, ic: v.ic, meal: off(p => (p.dn[d] = s)) });
+  } else list.push({ v: 'plan', n: key === 'cafe' ? 'Fruta, pão, ovos e café' : 'Iogurte natural com granola', ic: MEALS.find(m => m.key === key).ic, meal: off() });
+  for (const o of Object.values(OPTS).filter(o => o.meal === key)) {
+    const p2 = clone(); p2.x[k] = o.id; if (key === 'jantar') p2.dn[d] = 'x';
+    list.push({ v: `x:${o.id}`, n: o.n, ic: o.ic, fora: !o.ok, meal: mealOf(p2) });
+  }
+  const cur = plan.x?.[k] ? `x:${plan.x[k]}` : key === 'lanche' ? `sn:${plan.sn[d]}` : key === 'jantar' ? `dn:${plan.dn[d]}` : 'plan';
+  const html = list.map(o => `<button class="opt-row ${o.v === cur ? 'on' : ''}" data-act="pick" data-v="${o.v}">
+      ${icon(o.ic)}<span><b>${esc(o.n)}</b>${o.fora ? '<em class="selo">fora do plano</em>' : ''}<small>${nutriLine(sumNutr(o.meal.items), P)}</small></span></button>`).join('');
+  openSheet(`<h2>${MEAL_N[key] || 'Trocar'}</h2><p class="tip">Vale só pra ${dayName(ws, d).toLowerCase()}.</p>
+    <div class="opt-list">${html}</div>
+    <button class="btn ghost wide" data-act="o-new" data-meal="${key}">${icon('plus', 'mini')} Criar opção da casa</button>`, { swap: { k: 'meal', d, m: key } });
+}
+
+// ---------- seções novas nos Ajustes
+function ajustesExtras() {
+  const tpls = OPTION_TEMPLATES.filter(t => !state.options.some(o => o.tpl === t.tpl));
+  return `
+    <section class="card set col">
+      <div class="set-h">${icon('meal_ceia')}<b>Opções da casa</b></div>
+      <p class="tip">Trocas suas pra alguma refeição. Entram no cardápio até o limite da semana.</p>
+      ${state.options.map(o => `<div class="opt-line">
+        <button class="opt-main" data-act="o-edit" data-id="${o.id}">${icon(o.ic)}<span><b>${esc(o.n)}</b><small>${MEAL_N[o.meal]} · até ${o.max}×/sem</small>${o.ok ? '' : '<em class="selo">fora do plano</em>'}</span></button>
+        <button class="switch ${o.on ? 'on' : ''}" data-act="o-toggle" data-id="${o.id}"><i></i></button></div>`).join('')}
+      ${tpls.length ? `<div class="sugs"><small>Sugestões:</small>${tpls.map(t => `<button data-act="o-tpl" data-k="${t.tpl}">+ ${esc(t.n)}</button>`).join('')}</div>` : ''}
+      <button class="btn ghost wide" data-act="o-new">${icon('plus', 'mini')} Nova opção</button>
+    </section>
+    <section class="card set col">
+      <div class="set-h">${icon('pote')}<b>Meus alimentos</b></div>
+      ${state.foods.length ? `<div class="row-scroll">${state.foods.map(f => `<button class="tile small" data-act="food-edit" data-f="${f.id}">${icon(f.id)}<small>${esc(f.n)}</small></button>`).join('')}</div>` : '<p class="tip">Nenhum ainda. Cadastre pelo print do Desrotulando, pelo código de barras ou digitando.</p>'}
+      <button class="btn ghost wide" data-act="food-new">${icon('plus', 'mini')} Novo alimento</button>
+    </section>`;
+}
+
+// ---------- eventos
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-act]');
+  if (!el) return;
+  const a = el.dataset.act, ds = el.dataset;
+  switch (a) {
+    case 'imp-print': $('#pic-print').click(); break;
+    case 'imp-code': $('#pic-code').click(); break;
+    case 'food-new': openFoodForm({ ...NEW_FOOD(ds.cat), _fresh: true }, true, sheetCtx?.mode === 'opt' ? sheetCtx.then : null); break;
+    case 'tpl-food': openFoodForm(fromTemplate(ds.k), true); break;
+    case 'food-edit': openFoodForm(state.foods.find(f => f.id === ds.f), false); break;
+    case 'ff': {
+      const c = sheetCtx.food;
+      c[ds.k] = ds.k === 'always' ? !!+ds.v : ds.v;
+      if (ds.k === 'loc') c.days = c.days || 30;
+      if (ds.k === 'u') sheetCtx.plAuto = true;
+      rerenderForm();
+      break;
+    }
+    case 'ff-step': {
+      const c = sheetCtx.food, v = c[ds.k] || 0, dir = +ds.dir;
+      const step = v >= 60 ? 15 : v >= 14 ? 7 : 1;
+      c[ds.k] = Math.max(ds.k === 'days' ? 1 : 0, v + dir * step);
+      rerenderForm();
+      break;
+    }
+    case 'ff-save': saveFood(); break;
+    case 'ff-del': deleteFood(); break;
+    case 'o-new': openOptForm(NEW_OPT(ds.meal), true); break;
+    case 'o-edit': openOptForm(state.options.find(o => o.id === ds.id), false); break;
+    case 'o-tpl': addOptionTemplate(ds.k); break;
+    case 'o-toggle': {
+      const o = state.options.find(x => x.id === ds.id);
+      o.on = !o.on; syncCustom(state); replan(); save();
+      break;
+    }
+    case 'of': {
+      const o = sheetCtx.opt;
+      o[ds.k] = ds.k === 'ok' ? !!+ds.v : ds.v;
+      rerenderForm();
+      break;
+    }
+    case 'of-max': sheetCtx.opt.max = Math.max(0, Math.min(7, sheetCtx.opt.max + +ds.dir)); rerenderForm(); break;
+    case 'oq': {
+      const it = sheetCtx.opt.items[+ds.i], f = it[0];
+      const step = f.startsWith('@') ? .5 : F[f].m === 'count' ? .5 : it[1] >= 50 ? 10 : 5;
+      it[1] = Math.max(step, Math.round((it[1] + +ds.dir * step) * 10) / 10);
+      rerenderForm();
+      break;
+    }
+    case 'orm': sheetCtx.opt.items.splice(+ds.i, 1); rerenderForm(); break;
+    case 'o-add': openCatalog('opt', { then: { opt: sheetCtx.opt, isNew: sheetCtx.isNew } }); break;
+    case 'opt-add': {
+      const { opt, isNew } = sheetCtx.then;
+      const f = ds.f;
+      opt.items.push([f, f.startsWith('@') ? 1 : F[f].m === 'count' ? 1 : F[f].custom ? 30 : F[f].por || 30]);
+      openOptForm(opt, isNew);
+      break;
+    }
+    case 'o-save': saveOpt(); break;
+    case 'o-del': {
+      if (!confirm('Excluir essa opção?')) break;
+      state.options = state.options.filter(o => o.id !== sheetCtx.opt.id);
+      syncCustom(state); replan(); save(); closeSheet();
+      break;
+    }
+  }
+});
+
+document.addEventListener('input', e => {
+  const t = e.target;
+  if (sheetCtx?.form === 'food') {
+    if (t.dataset.field) { sheetCtx.food[t.dataset.field] = t.value; if (t.dataset.field === 'pack') sheetCtx.plAuto = true; }
+    if (t.dataset.nu) {
+      const v = t.value.trim().replace(',', '.');
+      sheetCtx.food.nu ||= {};
+      if (v === '' || Number.isNaN(+v)) delete sheetCtx.food.nu[t.dataset.nu]; else sheetCtx.food.nu[t.dataset.nu] = +v;
+      if (sheetCtx.food.nu.src !== 'print' && sheetCtx.food.nu.src !== 'off') { delete sheetCtx.food.nu.approx; sheetCtx.food.nu.src = 'manual'; }
+    }
+  }
+  if (sheetCtx?.form === 'opt' && t.dataset.ofield) sheetCtx.opt[t.dataset.ofield] = t.value;
+});
+
+document.addEventListener('change', e => {
+  const t = e.target;
+  if ((t.id === 'pic-print' || t.id === 'pic-code') && t.files[0]) {
+    const file = t.files[0];
+    t.value = '';
+    if (t.id === 'pic-print') handlePrint(file); else handleCode(file);
+  }
+});
+
+// ---------- início
 render();
 if (!state.onboarded) showTour(0);
 

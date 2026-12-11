@@ -1,5 +1,6 @@
 // Estado do app, salvo no navegador (localStorage) + backup no GitHub.
 import { DEFAULT_SETTINGS, F } from './data.js';
+import { syncCustom } from './custom.js';
 import { todayISO, addDays, weekStart, generate, PLAN_V, relLots, planCounts, simulate, projectNext, diff, lifeAt } from './engine.js';
 
 const KEY = 'myfood:v1';
@@ -13,11 +14,14 @@ const blank = () => ({
   water: {},        // data -> copos
   cart: {},         // compra -> { alimento: pacotes marcados }
   extras: {},       // compra -> { alimento: pacotes }
+  foods: [],        // alimentos cadastrados por você
+  options: [],      // opções da casa (trocas de refeição)
   onboarded: false,
   updated: 0,
 });
 
 export let state = load();
+syncCustom(state);
 let listeners = [];
 export const onChange = fn => listeners.push(fn);
 
@@ -38,6 +42,7 @@ export function save(silent = false) {
 
 export function replaceState(s) {
   state = { ...blank(), ...s, settings: { ...DEFAULT_SETTINGS, ...(s.settings || {}) } };
+  syncCustom(state);
   save();
 }
 

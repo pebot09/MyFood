@@ -118,6 +118,20 @@ const ICONS = {
   cloud: S('M18 48a10 10 0 0 1 0-20 14 14 0 0 1 27-4 11 11 0 0 1 3 24z', C.white) + S('M32 44V30M26 36l6-6 6 6', 'none', `stroke="${C.teal}" stroke-width="4"`),
   people: circ(24, 22, 8, C.pink) + S('M10 52c0-10 6-18 14-18s14 8 14 18z', C.teal) + circ(42, 24, 7, C.mustard) + S('M32 52c0-8 4-15 10-15s12 7 12 15z', C.orange),
 
+  // ---------- genéricos (alimentos da casa)
+  pote: S('M14 24h36l-3 30a4 4 0 0 1-4 4H21a4 4 0 0 1-4-4z', C.white) + `<rect x="12" y="16" width="40" height="9" rx="3" fill="${C.teal}"/>` + `<rect x="19" y="32" width="26" height="14" rx="4" fill="${C.sky}"/>` + S('M25 39h14', 'none', `stroke="${C.white}" stroke-width="3"`),
+  queijo: S('M6 40L40 14l18 14v20H6z', C.yellow) + S('M6 40h52', 'none') + S('M40 14v14h18', 'none') + circ(18, 48, 3, '#E2B53C') + circ(34, 34, 4, '#E2B53C') + circ(46, 44, 3, '#E2B53C'),
+  parmesao: S('M10 22h44v32a4 4 0 0 1-4 4H14a4 4 0 0 1-4-4z', C.cream) + `<rect x="8" y="14" width="48" height="9" rx="3" fill="${C.red}"/>` + dots([[20, 32], [28, 36], [36, 31], [44, 36], [24, 44], [34, 46], [42, 46], [30, 52]], C.mustard, 2.4),
+  manteiga: S('M8 30l10-12h38L46 30z', C.yellow) + S('M8 30h38v18H8zM46 30l10-12v18L46 48z', '#F5DD7A') + S('M12 36h30', 'none', `stroke="${C.white}" stroke-width="3"`) + `<rect x="6" y="44" width="52" height="10" rx="3" fill="${C.teal}"/>`,
+  garrafa: S('M26 6h12v10c6 4 8 8 8 14v24a4 4 0 0 1-4 4H22a4 4 0 0 1-4-4V30c0-6 2-10 8-14z', '#D9A441') + `<rect x="25" y="4" width="14" height="6" rx="2" fill="${C.red}"/>` + `<rect x="18" y="30" width="28" height="14" fill="${C.cream}"/>` + S('M24 37h16', 'none', `stroke="${C.greenD}" stroke-width="3"`),
+  caixinha: S('M16 18l6-10h20l6 10v38a2 2 0 0 1-2 2H18a2 2 0 0 1-2-2z', C.white) + S('M16 18h32', 'none') + `<rect x="16" y="28" width="32" height="16" fill="${C.sky}"/>` + circ(32, 36, 5, C.white),
+  biscoito: `<rect x="10" y="10" width="34" height="34" rx="4" fill="#E3A255" transform="rotate(-10 27 27)"/>` + `<rect x="20" y="20" width="34" height="34" rx="4" fill="#EDB66A"/>` + dots([[27, 27], [37, 27], [47, 27], [27, 37], [37, 37], [47, 37], [27, 47], [37, 47], [47, 47]], C.brown, 1.5),
+  pacote: S('M14 12h36l-2 6 2 6v28l-2 6H16l-2-6V24l2-6z', C.orange) + `<rect x="20" y="26" width="24" height="18" rx="4" fill="${C.cream}"/>` + circ(32, 35, 5, C.mustard),
+  macarrao: S('M8 32h48c0 14-10 22-24 22S8 46 8 32z', C.teal) + S('M12 32c4-10 8 4 12-6s8 4 12-6 8 4 12-6 6 6 6 6', 'none', `stroke="${C.yellow}" stroke-width="4"`) + S('M14 30c6-6 10 2 16-4s10 2 16-4', 'none', `stroke="#E9C24A" stroke-width="3"`),
+  lata: `<rect x="16" y="12" width="32" height="44" rx="4" fill="${C.gray}"/>` + ell(32, 12, 16, 4, C.white) + `<rect x="16" y="24" width="32" height="20" fill="${C.red}"/>` + S('M22 34h20', 'none', `stroke="${C.cream}" stroke-width="3"`),
+  frasco: S('M18 20h28v32a6 6 0 0 1-6 6H24a6 6 0 0 1-6-6z', '#E9C46A') + `<rect x="16" y="10" width="32" height="11" rx="3" fill="${C.greenD}"/>` + `<rect x="22" y="30" width="20" height="14" rx="3" fill="${C.cream}"/>`,
+  copo: S('M16 10h32l-4 46H20z', C.white) + S('M18 26h28l-3 28H21z', C.orange, 'stroke="none"') + S('M16 10h32l-4 46H20z', 'none'),
+
   // ---------- CATEGORIAS / LOCAIS / UI
   cat_fruta: '', cat_folha: '', cat_legume: '', cat_prot: '', cat_carbo: '', cat_grao: '', cat_cafe: '', cat_lanche: '', cat_basico: '',
   loc_gel: `<rect x="14" y="6" width="36" height="52" rx="6" fill="${C.mint}"/>` + S('M14 26h36', 'none') + S('M20 14v6M20 32v10', 'none', 'stroke-width="3.5"') + `<rect x="18" y="56" width="6" height="4" fill="${K}"/><rect x="40" y="56" width="6" height="4" fill="${K}"/>`,
@@ -143,8 +157,13 @@ function star(cx, cy, r, fill) {
   return `<path d="M${p.join('L')}z" fill="${fill}"/>`;
 }
 
+// alimentos cadastrados pelo usuário usam um ícone da galeria
+const ALIAS = {};
+export const setAlias = (id, ic) => { ALIAS[id] = ic; };
+export const GALLERY = ['pote', 'queijo', 'parmesao', 'manteiga', 'garrafa', 'caixinha', 'copo', 'biscoito', 'pacote', 'macarrao', 'lata', 'frasco',
+  'pao', 'ovo', 'maca', 'banana', 'tomate', 'cenoura', 'frango', 'peixe', 'arroz', 'feijao', 'iogp', 'granola'];
 export function icon(id, cls = '') {
-  const body = ICONS[id] || ICONS.basket;
+  const body = ICONS[ALIAS[id]] || ICONS[id] || ICONS.basket;
   return `<svg class="ic ${cls}" viewBox="0 0 64 64" aria-hidden="true"><g stroke="${K}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round">${body}</g></svg>`;
 }
 
